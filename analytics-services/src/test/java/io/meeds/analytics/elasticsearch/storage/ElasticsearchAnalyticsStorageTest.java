@@ -342,7 +342,7 @@ class ElasticsearchAnalyticsStorageTest {
     JSONObject properties = body.getJSONObject("properties");
     assertEquals(Set.of(fieldName), properties.keySet());
     JSONObject property = properties.getJSONObject(fieldName);
-    assertEquals(Set.of("type"), property.keySet());
+    assertEquals(Set.of("type", "ignore_above"), property.keySet());
     assertEquals("keyword", property.getString("type"));
   }
 
