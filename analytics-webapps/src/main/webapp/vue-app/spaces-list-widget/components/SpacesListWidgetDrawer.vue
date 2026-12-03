@@ -96,10 +96,13 @@
           </v-tab>
         </v-tabs>
         <!-- An empty list keeps its padding and margins and would push the
-             empty state below off center: render the lists only with rows -->
+             empty state below off center: render the lists only with rows.
+             These lists only frame spaces-list-widget-list, which renders the list
+             of spaces itself: their presentation role keeps a list out of a list -->
         <v-list
           v-if="profileMode && singleTab && !emptyList"
-          class="ma-5">
+          class="ma-5"
+          role="presentation">
           <spaces-list-widget-list :list="list" emphasized />
         </v-list>
         <v-tabs-items
@@ -107,19 +110,20 @@
           v-model="tabName"
           class="px-4">
           <v-tab-item value="common">
-            <v-list v-if="commonSpaces?.length">
+            <v-list v-if="commonSpaces?.length" role="presentation">
               <spaces-list-widget-list :list="commonSpaces" emphasized />
             </v-list>
           </v-tab-item>
           <v-tab-item value="all">
-            <v-list v-if="allSpaces?.length">
+            <v-list v-if="allSpaces?.length" role="presentation">
               <spaces-list-widget-list :list="allSpaces" emphasized />
             </v-list>
           </v-tab-item>
         </v-tabs-items>
         <v-list
           v-else-if="!profileMode && memberSpacesOnly && !emptyList"
-          class="ma-5">
+          class="ma-5"
+          role="presentation">
           <spaces-list-widget-list :list="memberSpacesToDisplay" />
         </v-list>
         <v-tabs-items
@@ -127,17 +131,17 @@
           v-model="tabName"
           class="px-4">
           <v-tab-item value="member">
-            <v-list v-if="memberSpaces?.length">
+            <v-list v-if="memberSpaces?.length" role="presentation">
               <spaces-list-widget-list :list="memberSpacesToDisplay" />
             </v-list>
           </v-tab-item>
           <v-tab-item value="visited">
-            <v-list v-if="visitedSpaces?.length">
+            <v-list v-if="visitedSpaces?.length" role="presentation">
               <spaces-list-widget-list :list="visitedSpacesToDisplay" />
             </v-list>
           </v-tab-item>
           <v-tab-item v-if="!$root.isExternal" value="mostActive">
-            <v-list v-if="activeSpaces?.length">
+            <v-list v-if="activeSpaces?.length" role="presentation">
               <spaces-list-widget-list :list="activeSpacesToDisplay" />
             </v-list>
           </v-tab-item>
