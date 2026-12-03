@@ -20,18 +20,24 @@
 
 -->
 <template>
-  <v-list v-if="hasSpaces" class="pa-0">
+  <!-- the section's label sits before the list, which holds its space items only, and names it;
+       the line beside the label is decoration, hidden from screen readers -->
+  <div v-if="hasSpaces">
     <div v-if="labelKey" class="d-flex text-body align-center justify-center px-0">
-      <span class="pe-2">{{ label }}</span>
-      <v-divider class="flex-grow-1" />
+      <span :id="labelId" class="pe-2">{{ label }}</span>
+      <v-divider class="flex-grow-1" aria-hidden="true" />
     </div>
-    <spaces-list-widget-item
-      v-for="item in list"
-      :key="itemId(item)"
-      :space-id="itemId(item)"
-      :provided-space="itemSpace(item)"
-      :emphasized="emphasized" />
-  </v-list>
+    <v-list
+      :aria-labelledby="labelKey && labelId || null"
+      class="pa-0">
+      <spaces-list-widget-item
+        v-for="item in list"
+        :key="itemId(item)"
+        :space-id="itemId(item)"
+        :provided-space="itemSpace(item)"
+        :emphasized="emphasized" />
+    </v-list>
+  </div>
 </template>
 <script>
 export default {
@@ -55,6 +61,9 @@ export default {
     },
     hasSpaces() {
       return this.list?.length;
+    },
+    labelId() {
+      return `spacesListWidgetLabel${this._uid}`;
     },
   },
   methods: {
