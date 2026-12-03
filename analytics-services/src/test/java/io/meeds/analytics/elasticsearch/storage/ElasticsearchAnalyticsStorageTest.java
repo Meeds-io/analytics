@@ -328,6 +328,24 @@ class ElasticsearchAnalyticsStorageTest {
     assertFalse(thrown instanceof ElasticsearchMappingConflictException, "only a type conflict asks for a mapping refresh");
   }
 
+  @Test
+  void aNewFieldIsMappedWithItsNameAsTheOnlyKeyOfTheMappingRequest() {
+    String fieldName = "a\"b\\c{d}";
+    StatisticData data = statisticData();
+    data.addKeyword(fieldName, "value");
+
+    storage.sendCreateBulkDocumentsRequest(List.of(new StatisticDataQueueEntry(data)), knownMappings());
+
+    assertEquals(1, mappingBodies.size());
+    JSONObject body = new JSONObject(mappingBodies.get(0));
+    assertEquals(Set.of("properties"), body.keySet());
+    JSONObject properties = body.getJSONObject("properties");
+    assertEquals(Set.of(fieldName), properties.keySet());
+    JSONObject property = properties.getJSONObject(fieldName);
+    assertEquals(Set.of("type", "ignore_above"), property.keySet());
+    assertEquals("keyword", property.getString("type"));
+  }
+
   private ElasticsearchResponse answer(ClassicHttpRequest request) throws Exception {
     String path = request.getUri().getPath();
     String method = request.getMethod();
