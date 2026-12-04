@@ -27,6 +27,8 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
@@ -48,6 +50,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import org.exoplatform.commons.api.settings.SettingService;
@@ -76,9 +79,12 @@ class AnalyticsTablePortletUserRowsTest {
 
   private static final Map<String, Identity> IDENTITIES = Map.of("1", new Identity(OrganizationIdentityProvider.NAME, "john"),
                                                                  "2", new Identity(SpaceIdentityProvider.NAME, "marketing"),
-                                                                 "3", new Identity(OrganizationIdentityProvider.NAME, "mary"));
+                                                                 "3", new Identity(OrganizationIdentityProvider.NAME, "mary"),
+                                                                 "5", new Identity(OrganizationIdentityProvider.NAME, "paul"));
 
   private AnalyticsService analyticsService = mock(AnalyticsService.class);
+
+  private ElasticsearchAnalyticsStorage storage;
 
   private PortletUnderTest portlet(String mainField, AbstractAnalyticsPortlet.SearchScope scope) {
     return new PortletUnderTest(analyticsService, mainField, scope);
@@ -102,10 +108,12 @@ class AnalyticsTablePortletUserRowsTest {
    * The analytics service as it runs, over a stubbed Elasticsearch answer: it
    * builds the rows of a limited request with {@code Stream#toList()}, which
    * is read-only, where the mocked service above hands over a list the test
-   * built and can change.
+   * built and can change. The stubbed Elasticsearch answer is reduced to the
+   * fields the parser reads ({@code buckets[].key}), and it holds every key
+   * whatever the size the request asks for.
    */
   private AnalyticsService serviceOverBuckets(String... keys) {
-    ElasticsearchAnalyticsStorage storage = mock(ElasticsearchAnalyticsStorage.class);
+    storage = mock(ElasticsearchAnalyticsStorage.class);
     JSONArray buckets = new JSONArray();
     for (String key : keys) {
       buckets.put(new JSONObject().put("key", key).put("doc_count", 1));
@@ -121,21 +129,29 @@ class AnalyticsTablePortletUserRowsTest {
   }
 
   private ResourceRequest request(String operation) {
+    return request(operation, "10");
+  }
+
+  private ResourceRequest request(String operation, String limit) {
     ResourceRequest request = mock(ResourceRequest.class);
     when(request.getParameter("operation")).thenReturn(operation);
     when(request.getParameter("column")).thenReturn("0");
     when(request.getParameter("min")).thenReturn("1000");
     when(request.getParameter("max")).thenReturn("2000");
-    when(request.getParameter("limit")).thenReturn("10");
+    when(request.getParameter("limit")).thenReturn(limit);
     when(request.getLocale()).thenReturn(java.util.Locale.ENGLISH);
     return request;
   }
 
   private List<String> readDataKeys(PortletUnderTest portlet) throws Exception {
+    return readDataKeys(portlet, "10");
+  }
+
+  private List<String> readDataKeys(PortletUnderTest portlet, String limit) throws Exception {
     ResourceResponse response = mock(ResourceResponse.class);
     StringWriter answer = new StringWriter();
     when(response.getWriter()).thenReturn(new PrintWriter(answer));
-    portlet.serveResource(request("GET_DATA"), response);
+    portlet.serveResource(request("GET_DATA", limit), response);
     JSONArray items = new JSONObject(answer.toString()).getJSONArray("items");
     return java.util.stream.IntStream.range(0, items.length()).mapToObj(i -> items.getJSONObject(i).getString("key")).toList();
   }
@@ -152,6 +168,42 @@ class AnalyticsTablePortletUserRowsTest {
                                                     "userId",
                                                     AbstractAnalyticsPortlet.SearchScope.GLOBAL);
     assertEquals(List.of("1", "3"), readDataKeys(portlet));
+  }
+
+  @Test
+  void testAUserTableWidensItsFetchOverTheRealServiceThenTrimsThePageToTheLimit() throws Exception {
+    // the first fetch (size 2) holds the space and one user, the widened one
+    // (size 4) three users: the page keeps the first two
+    PortletUnderTest portlet = new PortletUnderTest(serviceOverBuckets("2", "1", "3", "5"),
+                                                    "userId",
+                                                    AbstractAnalyticsPortlet.SearchScope.GLOBAL);
+    assertEquals(List.of("1", "3"), readDataKeys(portlet, "2"));
+    ArgumentCaptor<String> queries = ArgumentCaptor.forClass(String.class);
+    verify(storage, times(2)).search(queries.capture());
+    assertEquals(List.of(List.of(2), List.of(4)), queries.getAllValues().stream().map(q -> sizesOf(new JSONObject(q))).toList());
+  }
+
+  /**
+   * The non-zero {@code size} of an Elasticsearch request: the terms
+   * aggregation's, the hits' being 0.
+   */
+  private static List<Integer> sizesOf(JSONObject json) {
+    List<Integer> sizes = new java.util.ArrayList<>();
+    for (String key : json.keySet()) {
+      Object value = json.get(key);
+      if ("size".equals(key) && value instanceof Integer size && size != 0) {
+        sizes.add(size);
+      } else if (value instanceof JSONObject child) {
+        sizes.addAll(sizesOf(child));
+      } else if (value instanceof JSONArray array) {
+        for (int i = 0; i < array.length(); i++) {
+          if (array.get(i) instanceof JSONObject child) {
+            sizes.addAll(sizesOf(child));
+          }
+        }
+      }
+    }
+    return sizes;
   }
 
   @Test
