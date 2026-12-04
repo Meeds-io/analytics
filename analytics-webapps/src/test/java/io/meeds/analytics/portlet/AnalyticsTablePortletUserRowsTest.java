@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -47,12 +48,16 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import org.exoplatform.commons.api.settings.SettingService;
 import org.exoplatform.social.core.identity.model.Identity;
 import org.exoplatform.social.core.identity.provider.OrganizationIdentityProvider;
 import org.exoplatform.social.core.identity.provider.SpaceIdentityProvider;
 
 import io.meeds.analytics.api.service.AnalyticsService;
+import io.meeds.analytics.elasticsearch.service.ElasticsearchAnalyticsService;
+import io.meeds.analytics.elasticsearch.storage.ElasticsearchAnalyticsStorage;
 import io.meeds.analytics.model.chart.TableColumnItemValue;
 import io.meeds.analytics.model.chart.TableColumnResult;
 import io.meeds.analytics.model.filter.AnalyticsFilter;
@@ -93,6 +98,28 @@ class AnalyticsTablePortletUserRowsTest {
                                                  anyBoolean())).thenReturn(result);
   }
 
+  /**
+   * The analytics service as it runs, over a stubbed Elasticsearch answer: it
+   * builds the rows of a limited request with {@code Stream#toList()}, which
+   * is read-only, where the mocked service above hands over a list the test
+   * built and can change.
+   */
+  private AnalyticsService serviceOverBuckets(String... keys) {
+    ElasticsearchAnalyticsStorage storage = mock(ElasticsearchAnalyticsStorage.class);
+    JSONArray buckets = new JSONArray();
+    for (String key : keys) {
+      buckets.put(new JSONObject().put("key", key).put("doc_count", 1));
+    }
+    when(storage.search(anyString())).thenReturn(new JSONObject().put("aggregations",
+                                                                      new JSONObject().put("aggregation_result",
+                                                                                           new JSONObject().put("buckets", buckets)))
+                                                                 .toString());
+    ElasticsearchAnalyticsService service = new ElasticsearchAnalyticsService();
+    ReflectionTestUtils.setField(service, "elasticsearchStorage", storage);
+    ReflectionTestUtils.setField(service, "settingService", mock(SettingService.class));
+    return service;
+  }
+
   private ResourceRequest request(String operation) {
     ResourceRequest request = mock(ResourceRequest.class);
     when(request.getParameter("operation")).thenReturn(operation);
@@ -120,6 +147,14 @@ class AnalyticsTablePortletUserRowsTest {
   }
 
   @Test
+  void testAUserTableWithALimitDropsTheSpaceKeyFromTheServicesReadOnlyRows() throws Exception {
+    PortletUnderTest portlet = new PortletUnderTest(serviceOverBuckets("2", "1", "3"),
+                                                    "userId",
+                                                    AbstractAnalyticsPortlet.SearchScope.GLOBAL);
+    assertEquals(List.of("1", "3"), readDataKeys(portlet));
+  }
+
+  @Test
   void testASpaceTableKeepsItsSpaceKeys() throws Exception {
     rowsAre("2", "1", "3");
     assertEquals(List.of("2", "1", "3"), readDataKeys(portlet("spaceId", AbstractAnalyticsPortlet.SearchScope.GLOBAL)));
@@ -144,6 +179,19 @@ class AnalyticsTablePortletUserRowsTest {
     try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(out.toByteArray()))) {
       Sheet sheet = workbook.getSheetAt(0);
       assertEquals(2, sheet.getLastRowNum(), "the header and the two user rows, the space row is not listed");
+    }
+  }
+
+  @Test
+  void testTheExportDropsTheSpaceRowsOfTheServicesReadOnlyRows() throws Exception {
+    ResourceResponse response = mock(ResourceResponse.class);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    when(response.getPortletOutputStream()).thenReturn(out);
+    new PortletUnderTest(serviceOverBuckets("2", "1", "3"),
+                         "userId",
+                         AbstractAnalyticsPortlet.SearchScope.GLOBAL).serveResource(request("EXPORT_EXCEL"), response);
+    try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(out.toByteArray()))) {
+      assertEquals(2, workbook.getSheetAt(0).getLastRowNum(), "the header and the two user rows, the space row is not listed");
     }
   }
 

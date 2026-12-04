@@ -93,6 +93,25 @@ class AnalyticsTableUserRowsTest {
   }
 
   @Test
+  void testSpaceIdentitiesAreRemovedFromAReadOnlyListOfRows() {
+    // the list the analytics service returns for a request with a limit
+    TableColumnResult result = new TableColumnResult(rows("1", "2", "3").getItems().stream().toList(), 3);
+    assertEquals(2, AnalyticsTablePortlet.removeSpaceRows(result, RESOLVER));
+    assertEquals(List.of("1", "3"), keys(result));
+  }
+
+  @Test
+  void testThePageIsFilteredAndTrimmedWhenTheFetchedRowsAreReadOnly() throws Exception {
+    AnalyticsTablePortlet.ColumnFetcher fetcher = limit -> new TableColumnResult(rows("2", "1", "3", "5").getItems()
+                                                                                                         .stream()
+                                                                                                         .limit(limit)
+                                                                                                         .toList(),
+                                                                                 limit);
+    TableColumnResult result = AnalyticsTablePortlet.fetchUserRows(2, fetcher, RESOLVER);
+    assertEquals(List.of("1", "3"), keys(result));
+  }
+
+  @Test
   void testAnUnresolvableIdentityIsKeptSoThatTheTableStatesItIsUnknown() {
     TableColumnResult result = rows("1", "999");
     AnalyticsTablePortlet.removeSpaceRows(result, RESOLVER);
