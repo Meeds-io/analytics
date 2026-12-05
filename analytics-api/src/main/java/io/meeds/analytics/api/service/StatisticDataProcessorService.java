@@ -130,8 +130,26 @@ public class StatisticDataProcessorService {
           }
         });
       } finally {
-        processorQueueEntries.forEach(queueEntry -> queueEntry.setAttemptCount((short) (queueEntry.getAttemptCount() + 1)));
+        processorQueueEntries.forEach(this::countAttempt);
       }
+    }
+  }
+
+  /**
+   * Counts the attempt that just ended, whatever the processors it ran: an
+   * entry that failed and has now used its last attempt is the one that
+   * {@link #process(List)} no longer selects, so it leaves the queue here, the
+   * only place that sees the count at its final value.
+   */
+  private void countAttempt(StatisticDataQueueEntry dataQueueEntry) {
+    dataQueueEntry.setAttemptCount((short) (dataQueueEntry.getAttemptCount() + 1));
+    if (dataQueueEntry.isError()
+        && !dataQueueEntry.isProcessed()
+        && dataQueueEntry.getAttemptCount() >= MAX_PROCESS_ATTEMPTS_COUNT) {
+      LOG.warn("Delete from queue an entry that didn't suceeded to be injected for {} times: {}",
+               MAX_PROCESS_ATTEMPTS_COUNT,
+               dataQueueEntry);
+      dataQueueEntry.setProcessed(true);
     }
   }
 
@@ -152,12 +170,6 @@ public class StatisticDataProcessorService {
     }
     dataQueueEntry.getProcessingStatus().put(processorId, false);
     dataQueueEntry.setError(true);
-    if (dataQueueEntry.getAttemptCount() >= MAX_PROCESS_ATTEMPTS_COUNT) {
-      LOG.warn("Delete from queue an entry that didn't suceeded to be injected for {} times: {}",
-               MAX_PROCESS_ATTEMPTS_COUNT,
-               dataQueueEntry);
-      dataQueueEntry.setProcessed(true);
-    }
   }
 
   private boolean isProcessedForAll(StatisticDataQueueEntry dataQueueEntry, Collection<StatisticDataProcessorPlugin> processors) {
