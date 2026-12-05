@@ -135,7 +135,7 @@ public interface AnalyticsService {
    * requester instead.
    *
    * @param field name of esField
-   * @param limit limit of results to retrieve, capped at
+   * @param limit limit of results to retrieve, kept between 1 and
    *          {@link #MAX_FIELD_VALUES}
    * @return {@link List} of field values of type {@link StatisticFieldValue}
    */
@@ -145,7 +145,7 @@ public interface AnalyticsService {
    * Retrieve values of a selected field over the samples the filters select.
    *
    * @param field name of esField
-   * @param limit limit of results to retrieve, capped at
+   * @param limit limit of results to retrieve, kept between 1 and
    *          {@link #MAX_FIELD_VALUES}
    * @param filters conditions every counted sample meets, ANDed; the scope of
    *          the requester for a caller that answers a request

@@ -50,6 +50,9 @@ import org.json.JSONArray;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
@@ -261,6 +264,26 @@ class AnalyticsFieldValuesAccessTest {
 
     assertEquals("[]", answer.toString());
     verify(analyticsService, never()).retrieveFieldValues(anyString(), anyInt(), anyList());
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = { " ", "abc", "1e3", "2.5", "99999999999" })
+  void aLimitThatIsNotAnIntegerFallsBackToTheDefaultInsteadOfFailing(String limit) throws PortletException, IOException {
+    signIn(MEMBERS, ANALYTICS);
+
+    serve(FIELD, limit, new StringWriter(), null);
+
+    verify(analyticsService).retrieveFieldValues(eq(FIELD), eq(10), anyList());
+  }
+
+  @Test
+  void aLimitThatIsAnIntegerIsKept() throws PortletException, IOException {
+    signIn(MEMBERS, ANALYTICS);
+
+    serve(FIELD, "37", new StringWriter(), null);
+
+    verify(analyticsService).retrieveFieldValues(eq(FIELD), eq(37), anyList());
   }
 
   private void assertCountedOverTheSpaceOnly() {

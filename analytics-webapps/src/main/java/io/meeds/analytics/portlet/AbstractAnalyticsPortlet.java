@@ -31,6 +31,7 @@ import javax.portlet.*;
 import javax.ws.rs.core.MediaType;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -79,6 +80,8 @@ public abstract class AbstractAnalyticsPortlet<T> extends GenericPortlet {
   private static final String READ_FIELD_VALUES_OPERATION = "GET_FIELD_VALUES";
 
   private static final String FIELD_VALUES_REFUSED_MESSAGE = "Not allowed to access field values";
+
+  private static final int    DEFAULT_FIELD_VALUES_LIMIT  = 10;
 
   private static final String EXPORT_EXCEL_OPERATION      = "EXPORT_EXCEL";
 
@@ -460,8 +463,7 @@ public abstract class AbstractAnalyticsPortlet<T> extends GenericPortlet {
     addFieldValuesScopeFilter(request, scopeFilter);
 
     String field = request.getParameter("field");
-    String limitString = request.getParameter("limit");
-    int limit = StringUtils.isBlank(limitString) ? 10 : Integer.parseInt(limitString);
+    int limit = NumberUtils.toInt(request.getParameter("limit"), DEFAULT_FIELD_VALUES_LIMIT);
     if (StringUtils.isNotBlank(field)) {
       List<StatisticFieldValue> fieldValues = getAnalyticsService().retrieveFieldValues(field, limit, scopeFilter.getFilters());
       response.getWriter().write(AnalyticsUtils.toJsonString(fieldValues));
