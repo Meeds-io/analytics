@@ -149,6 +149,40 @@ class ElasticsearchAnalyticsServiceFieldValuesTest {
     assertEquals(20, terms.getInt("size"), "what the drawer asks for is not narrowed");
   }
 
+  /**
+   * The aggregation falls back to {@code analytics.aggregation.terms.doc_size}
+   * for a size that is not positive, a value an operator may set above the
+   * bound: the limit is raised to one before it gets there, so the bound holds
+   * for every limit.
+   */
+  @Test
+  void aLimitBelowOneIsRaisedToOneInsteadOfFallingBackToTheConfiguredSize() {
+    ReflectionTestUtils.setField(service, "aggregationReturnedDocumentsSize", 5 * AnalyticsService.MAX_FIELD_VALUES);
+
+    for (int limit : new int[] { 0, -1, Integer.MIN_VALUE }) {
+      service.retrieveFieldValues(FIELD, limit, List.of());
+      assertEquals(1, termsOf(lastQuery()).getInt("size"), "limit " + limit);
+    }
+  }
+
+  @Test
+  void theUnscopedFormRaisesALimitBelowOneAsWell() {
+    ReflectionTestUtils.setField(service, "aggregationReturnedDocumentsSize", 5 * AnalyticsService.MAX_FIELD_VALUES);
+
+    service.retrieveFieldValues(FIELD, 0);
+
+    assertEquals(1, termsOf(captureQuery()).getInt("size"));
+  }
+
+  @Test
+  void aLimitOfOneIsKept() {
+    service.retrieveFieldValues(FIELD, 1, List.of());
+
+    assertEquals(1, termsOf(captureQuery()).getInt("size"));
+    service.retrieveFieldValues(FIELD, 2, List.of());
+    assertEquals(2, termsOf(lastQuery()).getInt("size"), "one is the least, not the only value");
+  }
+
   private static JSONObject termsOf(String query) {
     JSONObject aggregations = new JSONObject(query).getJSONObject("aggs");
     JSONObject terms = findTerms(aggregations);

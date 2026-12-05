@@ -338,7 +338,7 @@ public class ElasticsearchAnalyticsService implements AnalyticsService {
                                                                                             fieldMapping.getAggregationFieldName(),
                                                                                             "desc",
                                                                                             null,
-                                                                                            Math.min(limit, MAX_FIELD_VALUES))),
+                                                                                            Math.max(1, Math.min(limit, MAX_FIELD_VALUES)))),
                                          filters,
                                          null,
                                          0,
