@@ -109,19 +109,23 @@ class AnalyticsTablePortletUserRowsTest {
    * builds the rows of a limited request with {@code Stream#toList()}, which
    * is read-only, where the mocked service above hands over a list the test
    * built and can change. The stubbed Elasticsearch answer is reduced to the
-   * fields the parser reads ({@code buckets[].key}), and it holds every key
-   * whatever the size the request asks for.
+   * fields the parser reads ({@code buckets[].key}) and, like a terms
+   * aggregation, holds at most the {@code size} the request asks for: the
+   * first {@code size} keys, in their order.
    */
   private AnalyticsService serviceOverBuckets(String... keys) {
     storage = mock(ElasticsearchAnalyticsStorage.class);
-    JSONArray buckets = new JSONArray();
-    for (String key : keys) {
-      buckets.put(new JSONObject().put("key", key).put("doc_count", 1));
-    }
-    when(storage.search(anyString())).thenReturn(new JSONObject().put("aggregations",
-                                                                      new JSONObject().put("aggregation_result",
-                                                                                           new JSONObject().put("buckets", buckets)))
-                                                                 .toString());
+    when(storage.search(anyString())).thenAnswer(invocation -> {
+      List<Integer> sizes = sizesOf(new JSONObject(invocation.getArgument(0, String.class)));
+      int size = sizes.isEmpty() ? keys.length : Math.min(sizes.get(0), keys.length);
+      JSONArray buckets = new JSONArray();
+      for (int i = 0; i < size; i++) {
+        buckets.put(new JSONObject().put("key", keys[i]).put("doc_count", 1));
+      }
+      return new JSONObject().put("aggregations",
+                                  new JSONObject().put("aggregation_result", new JSONObject().put("buckets", buckets)))
+                             .toString();
+    });
     ElasticsearchAnalyticsService service = new ElasticsearchAnalyticsService();
     ReflectionTestUtils.setField(service, "elasticsearchStorage", storage);
     ReflectionTestUtils.setField(service, "settingService", mock(SettingService.class));
