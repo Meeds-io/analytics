@@ -320,6 +320,11 @@ public class ElasticsearchAnalyticsService implements AnalyticsService {
 
   @Override
   public List<StatisticFieldValue> retrieveFieldValues(String field, int limit) {
+    return retrieveFieldValues(field, limit, null);
+  }
+
+  @Override
+  public List<StatisticFieldValue> retrieveFieldValues(String field, int limit, List<AnalyticsFieldFilter> filters) {
     if (StringUtils.equals(field, CollaborativeActivityService.FIELD_NAME)) {
       // The field is virtual: no document carries it, so a terms aggregation
       // would answer nothing; its one value is known before any query.
@@ -333,8 +338,8 @@ public class ElasticsearchAnalyticsService implements AnalyticsService {
                                                                                             fieldMapping.getAggregationFieldName(),
                                                                                             "desc",
                                                                                             null,
-                                                                                            limit)),
-                                         null,
+                                                                                            Math.min(limit, MAX_FIELD_VALUES))),
+                                         filters,
                                          null,
                                          0,
                                          0);
