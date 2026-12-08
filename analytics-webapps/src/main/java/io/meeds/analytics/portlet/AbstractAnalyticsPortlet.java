@@ -31,6 +31,7 @@ import javax.portlet.*;
 import javax.ws.rs.core.MediaType;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -78,6 +79,10 @@ public abstract class AbstractAnalyticsPortlet<T> extends GenericPortlet {
 
   private static final String READ_FIELD_VALUES_OPERATION = "GET_FIELD_VALUES";
 
+  private static final String FIELD_VALUES_REFUSED_MESSAGE = "Not allowed to access field values";
+
+  private static final int    DEFAULT_FIELD_VALUES_LIMIT  = 10;
+
   private static final String EXPORT_EXCEL_OPERATION      = "EXPORT_EXCEL";
 
   /**
@@ -123,17 +128,7 @@ public abstract class AbstractAnalyticsPortlet<T> extends GenericPortlet {
     } else if (StringUtils.equals(operation, EXPORT_EXCEL_OPERATION)) {
       exportExcel(request, response);
     } else if (StringUtils.equals(operation, READ_FIELD_VALUES_OPERATION)) {
-      String field = request.getParameter("field");
-      String limitString = request.getParameter("limit");
-      int limit = StringUtils.isBlank(limitString) ? 10 : Integer.parseInt(limitString);
-      if (StringUtils.isNotBlank(field)) {
-        List<StatisticFieldValue> fieldValues = getAnalyticsService().retrieveFieldValues(field, limit);
-        response.getWriter().write(AnalyticsUtils.toJsonString(fieldValues));
-        response.setContentType("application/json");
-      } else {
-        response.getWriter().write("[]");
-        response.setContentType("application/json");
-      }
+      readFieldValues(request, response);
     }
     super.serveResource(request, response);
   }
@@ -450,6 +445,68 @@ public abstract class AbstractAnalyticsPortlet<T> extends GenericPortlet {
         filter.addEqualFilter("spaceId", space.getId());
       }
     }
+  }
+
+  /**
+   * Answers the values of a field for the chart settings drawer, to the
+   * holder of the right to modify the chart settings only, over the samples
+   * that right covers: the whole index for the analytics administrators, the
+   * context space's samples for a space layout manager. The values of a
+   * field are the content of the samples (names, inputs, outputs), so the
+   * drawer's right is not enough on its own to read the whole index.
+   */
+  private void readFieldValues(ResourceRequest request, ResourceResponse response) throws PortletException, IOException {
+    if (!canModifySettings(request)) {
+      throw new PortletException(FIELD_VALUES_REFUSED_MESSAGE);
+    }
+    AnalyticsFilter scopeFilter = new AnalyticsFilter();
+    addFieldValuesScopeFilter(request, scopeFilter);
+
+    String field = request.getParameter("field");
+    int limit = NumberUtils.toInt(request.getParameter("limit"), DEFAULT_FIELD_VALUES_LIMIT);
+    if (StringUtils.isNotBlank(field)) {
+      List<StatisticFieldValue> fieldValues = getAnalyticsService().retrieveFieldValues(field, limit, scopeFilter.getFilters());
+      response.getWriter().write(AnalyticsUtils.toJsonString(fieldValues));
+      response.setContentType("application/json");
+    } else {
+      response.getWriter().write("[]");
+      response.setContentType("application/json");
+    }
+  }
+
+  /**
+   * Scopes the field values to what the right that let the caller in covers.
+   * A member of the administrators permissions reads the whole index. Any
+   * other caller got in as the space layout manager of the context space: the
+   * values are counted over that space's samples, whatever view-all
+   * permission the caller also holds. A space manager in neither the view nor
+   * the view-all permissions is refused, as is a caller with no context space
+   * (not reachable through {@code canModifySettings}, which grants a
+   * non-administrator on a space page only).
+   */
+  private void addFieldValuesScopeFilter(ResourceRequest request, AnalyticsFilter filter) throws PortletException {
+    if (isAnalyticsAdministrator()) {
+      return;
+    }
+    Space space = SpaceUtils.getSpaceByContext();
+    if (space == null || getSearchScope(request) == SearchScope.NONE) {
+      throw new PortletException(FIELD_VALUES_REFUSED_MESSAGE);
+    }
+    filter.addEqualFilter("spaceId", space.getId());
+  }
+
+  private boolean isAnalyticsAdministrator() {
+    ConversationState current = ConversationState.getCurrent();
+    Identity identity = current == null ? null : current.getIdentity();
+    if (identity == null) {
+      return false;
+    }
+    for (String groupId : getAnalyticsService().getAdministratorsPermissions()) {
+      if (StringUtils.isNotBlank(groupId) && identity.isMemberOf(MembershipEntry.parse(groupId))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   protected AnalyticsService getAnalyticsService() {

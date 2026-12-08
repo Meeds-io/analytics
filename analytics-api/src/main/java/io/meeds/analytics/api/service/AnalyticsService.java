@@ -42,6 +42,16 @@ import io.meeds.analytics.model.filter.search.AnalyticsFieldFilter;
 public interface AnalyticsService {
 
   /**
+   * The most values {@code retrieveFieldValues} answers, whatever limit is
+   * asked. The settings suggester asks again with a limit grown by twenty
+   * while the term typed matches fewer than twenty of the values it holds,
+   * until an answer holds fewer values than asked: on a field with more
+   * distinct values than this bound, the bound ends that re-fetch, and a
+   * value beyond the 1000 most frequent can no longer be found by typing.
+   */
+  int MAX_FIELD_VALUES = 1000;
+
+  /**
    * Retrieve analytics chart data
    * 
    * @param filter used search filters and aggregations to compute data
@@ -119,13 +129,29 @@ public interface AnalyticsService {
   Set<StatisticFieldMapping> retrieveMapping(boolean forceRefresh);
 
   /**
-   * Retrieve values of a selected field
+   * Retrieve values of a selected field over every stored sample. No caller
+   * uses it today. A caller that answers a request uses
+   * {@link #retrieveFieldValues(String, int, List)} with the scope of the
+   * requester instead.
    *
    * @param field name of esField
-   * @param limit limit of results to retrieve
+   * @param limit limit of results to retrieve, kept between 1 and
+   *          {@link #MAX_FIELD_VALUES}
    * @return {@link List} of field values of type {@link StatisticFieldValue}
    */
   List<StatisticFieldValue> retrieveFieldValues(String field, int limit);
+
+  /**
+   * Retrieve values of a selected field over the samples the filters select.
+   *
+   * @param field name of esField
+   * @param limit limit of results to retrieve, kept between 1 and
+   *          {@link #MAX_FIELD_VALUES}
+   * @param filters conditions every counted sample meets, ANDed; the scope of
+   *          the requester for a caller that answers a request
+   * @return {@link List} of field values of type {@link StatisticFieldValue}
+   */
+  List<StatisticFieldValue> retrieveFieldValues(String field, int limit, List<AnalyticsFieldFilter> filters);
 
   /**
    * Whether a page may write the given parameter as a keyword: true when the
