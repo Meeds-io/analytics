@@ -22,9 +22,12 @@ package io.meeds.analytics.portlet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -93,6 +96,25 @@ class AnalyticsTableUserRowsTest {
   }
 
   @Test
+  void testSpaceIdentitiesAreRemovedFromAReadOnlyListOfRows() {
+    // the list the analytics service returns for a request with a limit
+    TableColumnResult result = new TableColumnResult(rows("1", "2", "3").getItems().stream().toList(), 3);
+    assertEquals(2, AnalyticsTablePortlet.removeSpaceRows(result, RESOLVER));
+    assertEquals(List.of("1", "3"), keys(result));
+  }
+
+  @Test
+  void testThePageIsFilteredAndTrimmedWhenTheFetchedRowsAreReadOnly() throws Exception {
+    AnalyticsTablePortlet.ColumnFetcher fetcher = limit -> new TableColumnResult(rows("2", "1", "3", "5").getItems()
+                                                                                                         .stream()
+                                                                                                         .limit(limit)
+                                                                                                         .toList(),
+                                                                                 limit);
+    TableColumnResult result = AnalyticsTablePortlet.fetchUserRows(2, fetcher, RESOLVER);
+    assertEquals(List.of("1", "3"), keys(result));
+  }
+
+  @Test
   void testAnUnresolvableIdentityIsKeptSoThatTheTableStatesItIsUnknown() {
     TableColumnResult result = rows("1", "999");
     AnalyticsTablePortlet.removeSpaceRows(result, RESOLVER);
@@ -133,6 +155,24 @@ class AnalyticsTableUserRowsTest {
     TableColumnResult result = AnalyticsTablePortlet.fetchUserRows(5, fetcher, RESOLVER);
     assertEquals(List.of("1"), keys(result));
     assertEquals(1, calls.get());
+  }
+
+  @Test
+  void testTheWidenedFetchStopsAtTheCapWhenEveryBucketIsASpace() {
+    // every bucket is a space, whatever the limit: the fetch doubles up to the
+    // cap, stops there, and the page comes back short, here empty
+    List<Integer> fetchedLimits = new ArrayList<>();
+    AnalyticsTablePortlet.ColumnFetcher fetcher = limit -> {
+      if (Thread.currentThread().isInterrupted()) {
+        throw new IllegalStateException("The fetch never stops");
+      }
+      fetchedLimits.add(limit);
+      return rows(Collections.nCopies(limit, "2").toArray(String[]::new));
+    };
+    TableColumnResult result = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                                                         () -> AnalyticsTablePortlet.fetchUserRows(2, fetcher, RESOLVER));
+    assertEquals(List.of(2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 5000), fetchedLimits);
+    assertEquals(List.of(), keys(result));
   }
 
   @Test
