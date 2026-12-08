@@ -254,7 +254,9 @@ public class AnalyticsTablePortlet extends AbstractAnalyticsPortlet<AnalyticsTab
    * Removes the rows whose key is a space identity. An identity that cannot be
    * resolved is kept: its cell then tells the identity is unknown.
    *
-   * @param result the column result, filtered in place
+   * @param result the column result, whose items are replaced by the kept rows
+   *          in a new list: the list the analytics service returns is read-only
+   *          when the request has a limit
    * @param identityResolver resolves an identity from its id, null when unknown
    * @return the number of rows kept
    */
@@ -262,11 +264,16 @@ public class AnalyticsTablePortlet extends AbstractAnalyticsPortlet<AnalyticsTab
     if (result == null || result.getItems() == null) {
       return 0;
     }
-    result.getItems().removeIf(item -> {
-      Identity identity = identityResolver.apply(item.getKey());
-      return identity != null && StringUtils.equals(identity.getProviderId(), SpaceIdentityProvider.NAME);
-    });
-    return result.getItems().size();
+    List<TableColumnItemValue> userRows = result.getItems()
+                                                .stream()
+                                                .filter(item -> !isSpaceIdentity(identityResolver.apply(item.getKey())))
+                                                .collect(Collectors.toCollection(ArrayList::new));
+    result.setItems(userRows);
+    return userRows.size();
+  }
+
+  private static boolean isSpaceIdentity(Identity identity) {
+    return identity != null && StringUtils.equals(identity.getProviderId(), SpaceIdentityProvider.NAME);
   }
 
   /**
