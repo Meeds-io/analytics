@@ -20,6 +20,9 @@ package io.meeds.analytics.api.websocket.listener;
 
 import static io.meeds.analytics.api.websocket.AnalyticsWebSocketService.COMETD_CHANNEL;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import org.apache.commons.lang3.StringUtils;
 import org.cometd.bayeux.server.ServerChannel;
 import org.cometd.bayeux.server.ServerChannel.MessageListener;
@@ -34,9 +37,43 @@ import io.meeds.analytics.api.websocket.AnalyticsWebSocketService;
 import io.meeds.analytics.model.AnalyticsWebSocketMessage;
 import io.meeds.analytics.utils.AnalyticsUtils;
 
+/**
+ * Receives what a page sends on the analytics channel. A page is a trust
+ * boundary: after its token is checked, what it sends is bounded before it is
+ * broadcast. A message whose identifiers, portal URI, parameter names or
+ * number of parameters are over the bounds below is refused whole. A
+ * parameter whose value is over the value bound, or lists more values than
+ * the bound allows, is left out of the message, which is still broadcast.
+ * Neither case logs a parameter value.
+ */
 public class AnalyticsWebSocketListener implements MessageListener {
 
   public static final String        EXO_ANALYTICS_MESSAGE_EVENT = "analytics.websocket.messageReceived";
+
+  /**
+   * Longest accepted name, module, sub-module, operation, space id and space
+   * pretty name of a message, and name of one of its parameters.
+   */
+  public static final int           MAX_IDENTIFIER_LENGTH       = 256;
+
+  /**
+   * Longest accepted portal URI of a message, which is refused when longer,
+   * and longest kept value of a parameter, which is left out when longer.
+   */
+  public static final int           MAX_VALUE_LENGTH            = 2048;
+
+  /**
+   * Most parameters accepted in a message, which is refused when it has more.
+   */
+  public static final int           MAX_PARAMETERS              = 32;
+
+  /**
+   * Most comma-separated values kept in one parameter, which is left out when
+   * it lists more: each value is stored on its own.
+   */
+  public static final int           MAX_PARAMETER_VALUES        = 32;
+
+  private static final int          MAX_LOGGED_NAME_LENGTH      = 64;
 
   private static final Log          LOG                         = ExoLogger.getLogger(AnalyticsWebSocketListener.class);
 
@@ -84,6 +121,14 @@ public class AnalyticsWebSocketListener implements MessageListener {
         LOG.warn("Wrong WebSocket token received for user {}", wsMessage.getUserName());
         return false;
       }
+      String oversizedField = getOversizedField(wsMessage);
+      if (oversizedField != null) {
+        LOG.debug("Analytics WebSocket message of user {} refused: {} is over the accepted size",
+                  wsMessage.getUserName(),
+                  oversizedField);
+        return false;
+      }
+      dropOversizedParameterValues(wsMessage);
 
       listenerService.broadcast(EXO_ANALYTICS_MESSAGE_EVENT, this, wsMessage);
       return true;
@@ -95,5 +140,69 @@ public class AnalyticsWebSocketListener implements MessageListener {
       }
       return false;
     }
+  }
+
+  /**
+   * @param  wsMessage a message whose user and token are checked
+   * @return           the description of the first identifier, portal URI,
+   *                   parameter name or parameter count of the message that
+   *                   is over its bound, never carrying a value of the page,
+   *                   or null when every one is within its bound
+   */
+  private String getOversizedField(AnalyticsWebSocketMessage wsMessage) {
+    String oversizedField = null;
+    if (isOver(wsMessage.getName(), MAX_IDENTIFIER_LENGTH)) {
+      oversizedField = "name";
+    } else if (isOver(wsMessage.getModule(), MAX_IDENTIFIER_LENGTH)) {
+      oversizedField = "module";
+    } else if (isOver(wsMessage.getSubModule(), MAX_IDENTIFIER_LENGTH)) {
+      oversizedField = "subModule";
+    } else if (isOver(wsMessage.getOperation(), MAX_IDENTIFIER_LENGTH)) {
+      oversizedField = "operation";
+    } else if (isOver(wsMessage.getSpaceId(), MAX_IDENTIFIER_LENGTH)) {
+      oversizedField = "spaceId";
+    } else if (isOver(wsMessage.getSpacePrettyName(), MAX_IDENTIFIER_LENGTH)) {
+      oversizedField = "spacePrettyName";
+    } else if (isOver(wsMessage.getPortalUri(), MAX_VALUE_LENGTH)) {
+      oversizedField = "portalUri";
+    } else if (wsMessage.getParameters() != null) {
+      oversizedField = getOversizedParameter(wsMessage.getParameters());
+    }
+    return oversizedField;
+  }
+
+  private String getOversizedParameter(Map<String, String> parameters) {
+    if (parameters.size() > MAX_PARAMETERS) {
+      return "the number of parameters";
+    }
+    for (String parameterName : parameters.keySet()) {
+      if (isOver(parameterName, MAX_IDENTIFIER_LENGTH)) {
+        return "a parameter name";
+      }
+    }
+    return null;
+  }
+
+  private void dropOversizedParameterValues(AnalyticsWebSocketMessage wsMessage) {
+    if (wsMessage.getParameters() == null) {
+      return;
+    }
+    Map<String, String> parameters = new HashMap<>(wsMessage.getParameters());
+    parameters.entrySet().removeIf(parameter -> {
+      String value = parameter.getValue();
+      boolean oversized = isOver(value, MAX_VALUE_LENGTH)
+                          || StringUtils.countMatches(value, AnalyticsUtils.VALUES_SEPARATOR) >= MAX_PARAMETER_VALUES;
+      if (oversized) {
+        LOG.debug("Parameter '{}' of the analytics WebSocket message of user {} left out: its value is over the accepted size",
+                  StringUtils.abbreviate(parameter.getKey(), MAX_LOGGED_NAME_LENGTH),
+                  wsMessage.getUserName());
+      }
+      return oversized;
+    });
+    wsMessage.setParameters(parameters);
+  }
+
+  private boolean isOver(String value, int maxLength) {
+    return StringUtils.length(value) > maxLength;
   }
 }
