@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 import javax.portlet.PortletException;
 import javax.portlet.ResourceRequest;
@@ -34,8 +35,6 @@ import javax.portlet.ResourceResponse;
 
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-
-import com.google.javascript.jscomp.jarjar.com.google.re2j.Pattern;
 
 import org.exoplatform.commons.api.portlet.GenericDispatchedViewPortlet;
 import org.exoplatform.container.ExoContainerContext;
@@ -102,7 +101,7 @@ public class AnalyticsQueryPortlet extends GenericDispatchedViewPortlet {
     }
     if (filterString.contains(SPACE_IDS_PARAM)) {
       String spaceIds = request.getParameter("spaceIds");
-      if (!NUMBER_LIST_PATTERN.matches(spaceIds)) {
+      if (!NUMBER_LIST_PATTERN.matcher(spaceIds).matches()) {
         throw new IllegalAccessException("Illegal Chars found in parameter 'spaceIds'");
       }
       filterString = filterString.replace(SPACE_IDS_PARAM, spaceIds);
@@ -116,14 +115,14 @@ public class AnalyticsQueryPortlet extends GenericDispatchedViewPortlet {
     }
     if (filterString.contains(FROM_TIMESTAMP_PARAM)) {
       String fromTimestamp = request.getParameter("fromTimestamp");
-      if (!NUMBER_LIST_PATTERN.matches(fromTimestamp)) {
+      if (!NUMBER_LIST_PATTERN.matcher(fromTimestamp).matches()) {
         throw new IllegalAccessException("Illegal Chars found in parameter 'fromTimestamp'");
       }
       filterString = filterString.replace(FROM_TIMESTAMP_PARAM, fromTimestamp);
     }
     if (filterString.contains(TO_TIMESTAMP_PARAM)) {
       String toTimestamp = request.getParameter("toTimestamp");
-      if (!NUMBER_LIST_PATTERN.matches(toTimestamp)) {
+      if (!NUMBER_LIST_PATTERN.matcher(toTimestamp).matches()) {
         throw new IllegalAccessException("Illegal Chars found in parameter 'toTimestamp'");
       }
       filterString = filterString.replace(TO_TIMESTAMP_PARAM, toTimestamp);
