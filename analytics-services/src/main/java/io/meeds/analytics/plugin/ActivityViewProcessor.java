@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -43,9 +44,11 @@ import org.exoplatform.social.core.storage.cache.CachedActivityStorage;
 import org.exoplatform.social.metadata.MetadataService;
 import org.exoplatform.social.metadata.model.MetadataItem;
 import org.exoplatform.social.metadata.model.MetadataKey;
+import org.exoplatform.social.metadata.model.MetadataObject;
 import org.exoplatform.social.metadata.model.MetadataType;
 
 import io.meeds.analytics.api.service.AnalyticsService;
+import io.meeds.analytics.model.chart.ChartAggregationValue;
 import io.meeds.analytics.model.chart.ChartDataList;
 import io.meeds.analytics.model.filter.AnalyticsFilter;
 import io.meeds.analytics.model.filter.aggregation.AnalyticsAggregation;
@@ -116,18 +119,18 @@ public class ActivityViewProcessor extends BaseActivityProcessorPlugin {
 
       ChartDataList chartData = analyticsService.computeChartData(filter);
 
-      List<Long> viewerIds = chartData.getAggregationLabels()
-                                      .stream()
-                                      .flatMap(label -> label.getAggregationValues().stream())
-                                      .map(value -> Long.parseLong(value.getFieldValue()))
-                                      .filter(viewerId -> !String.valueOf(viewerId).equals(authorId))
-                                      .toList();
+      List<String> viewerIds = chartData.getAggregationLabels()
+                                        .stream()
+                                        .flatMap(label -> label.getAggregationValues().stream())
+                                        .map(ChartAggregationValue::getFieldValue)
+                                        .filter(viewerId -> !viewerId.equals(authorId))
+                                        .toList();
       if (CollectionUtils.isNotEmpty(viewerIds)) {
         String jsonIds = JsonUtils.toJsonString(viewerIds);
         Map<String, String> properties = new HashMap<>();
         properties.put(FIELD_VIEWER_IDS, jsonIds);
         try {
-          metadataService.createMetadataItem(activity.getMetadataObject(), metadataKey, properties);
+          metadataService.createMetadataItem(activity.getMetadataObject(), metadataKey, properties, false);
         } catch (ObjectAlreadyExistsException e) {
           LOG.warn("Viewers metadata already exists for activity {}", activity.getId(), e);
         }
@@ -135,7 +138,6 @@ public class ActivityViewProcessor extends BaseActivityProcessorPlugin {
     }
   }
 
-  @SuppressWarnings("unchecked")
   public void addActivityViewer(String activityId, long userIdentityId) {
     ExoSocialActivity activity = activityManager.getActivity(activityId);
     if (activity == null) {
@@ -149,25 +151,24 @@ public class ActivityViewProcessor extends BaseActivityProcessorPlugin {
       return;
     }
     String authorId = activity.getUserId();
+    String newId = String.valueOf(userIdentityId);
+    if (newId.equals(authorId)) {
+      return;
+    }
     MetadataKey viewersMetadataKey = new MetadataKey(METADATA_TYPE.getName(), METADATA_NAME, Long.parseLong(authorId));
     List<MetadataItem> viewersMetadataItems = metadataService.getMetadataItemsByMetadataAndObject(viewersMetadataKey,
                                                                                                   activity.getMetadataObject());
-    String newId = String.valueOf(userIdentityId);
     if (CollectionUtils.isNotEmpty(viewersMetadataItems)) {
       MetadataItem viewersMetadataItem = viewersMetadataItems.get(0);
       Map<String, String> properties = viewersMetadataItem.getProperties();
-      String viewerIdsJson = properties.get(FIELD_VIEWER_IDS);
-      LinkedHashSet<String> viewerIds = new LinkedHashSet<>();
-      if (viewerIdsJson != null && !viewerIdsJson.isEmpty()) {
-        viewerIds = JsonUtils.fromJsonString(viewerIdsJson, LinkedHashSet.class);
+      Set<String> viewerIds = readViewerIds(properties.get(FIELD_VIEWER_IDS));
+      if (!viewerIds.add(newId)) {
+        return;
       }
-      if (!viewerIds.contains(newId) && !newId.equals(authorId)) {
-        viewerIds.add(newId);
-      }
-      String updatedJson = JsonUtils.toJsonString(viewerIds);
-      properties.put(FIELD_VIEWER_IDS, updatedJson);
+      properties.put(FIELD_VIEWER_IDS, JsonUtils.toJsonString(viewerIds));
       viewersMetadataItem.setProperties(properties);
-      metadataService.updateMetadataItem(viewersMetadataItem, Long.parseLong(authorId));
+      // No broadcast: a view changes nothing that is indexed for search
+      metadataService.updateMetadataItem(viewersMetadataItem, Long.parseLong(authorId), false);
     } else {
       Set<String> viewerIds = new LinkedHashSet<>();
       viewerIds.add(newId);
@@ -175,17 +176,36 @@ public class ActivityViewProcessor extends BaseActivityProcessorPlugin {
       Map<String, String> properties = new HashMap<>();
       properties.put(FIELD_VIEWER_IDS, jsonIds);
       try {
-        metadataService.createMetadataItem(activity.getMetadataObject(), viewersMetadataKey, properties);
+        metadataService.createMetadataItem(activity.getMetadataObject(), viewersMetadataKey, properties, false);
       } catch (ObjectAlreadyExistsException e) {
         LOG.warn("Viewers metadata already exists for activity {}", activity.getId(), e);
       }
     }
-    clearCache(activity.getId());
+    clearCache(activity.getMetadataObject());
   }
 
-  private void clearCache(String activityId) {
+  /**
+   * @param viewerIdsJson stored list, whose ids can be numbers or strings
+   * @return the ids as strings, without duplicates, in their stored order
+   */
+  @SuppressWarnings("unchecked")
+  private Set<String> readViewerIds(String viewerIdsJson) {
+    if (viewerIdsJson == null || viewerIdsJson.isEmpty()) {
+      return new LinkedHashSet<>();
+    }
+    List<Object> storedIds = JsonUtils.fromJsonString(viewerIdsJson, List.class);
+    return storedIds.stream()
+                    .map(String::valueOf)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+  }
+
+  /**
+   * Evicts, on every node, each cached activity that shows the viewers of this
+   * object: the post and the shared copies that carry it
+   */
+  private void clearCache(MetadataObject metadataObject) {
     if (cachedActivityStorage != null) {
-      cachedActivityStorage.clearActivityCached(activityId);
+      cachedActivityStorage.clearActivityByMetadataObject(metadataObject.getType(), metadataObject.getId());
     }
   }
 
@@ -193,7 +213,8 @@ public class ActivityViewProcessor extends BaseActivityProcessorPlugin {
     InitParams initParams = new InitParams();
     ValueParam param = new ValueParam();
     param.setName("priority");
-    param.setValue("20");
+    // After Notes (20) and Content (30), which set the object holding the viewers, before the metadata loading (60)
+    param.setValue("40");
     initParams.addParameter(param);
     return initParams;
   }
