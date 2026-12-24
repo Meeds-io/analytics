@@ -21,6 +21,8 @@
 %>
 <%@ page import="org.exoplatform.portal.webui.util.Util"%>
 <%@ page import="org.exoplatform.portal.webui.portal.UIPortal"%>
+<%@ page import="org.exoplatform.social.webui.Utils"%>
+<%@ page import="org.apache.commons.text.StringEscapeUtils"%>
 
 <%
   UIPortal currentPortal = Util.getUIPortal();
@@ -31,9 +33,9 @@
   <div data-app="true"
     class="v-application v-application--is-ltr theme--light"
     id="analyticsDashboardBreadcrumb">
-    <v-cacheable-dom-app cache-id="<%=cacheId%>"></v-cacheable-dom-app>
+    <v-cacheable-dom-app cache-id="<%=StringEscapeUtils.escapeHtml4(cacheId)%>"></v-cacheable-dom-app>
     <script type="text/javascript">
-      window.require(['PORTLET/analytics/AnalyticsDashboardBreadcrumb'], app => app.init('<%=cacheId%>'));
+      window.require(['PORTLET/analytics/AnalyticsDashboardBreadcrumb'], app => app.init(<%=Utils.toScriptString(cacheId)%>));
     </script>                                                                                   
   </div>
 </div>
