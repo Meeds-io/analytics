@@ -61,6 +61,10 @@ public class ElasticsearchConfiguration {
 
   private static final String ES_CLIENT_PWD                = "exo.es.index.server.password";   // NOSONAR
 
+  private static final String ES_CLIENT_MAX_CONNECTIONS    = "exo.es.search.http.connections.max";
+
+  private static final int    DEFAULT_MAX_CONNECTIONS      = 100;
+
   public static final String  ES_ANALYTICS_INDEX_TEMPLATE  = "exo.es.analytics.index.template";
 
   public static final String  DEFAULT_ES_INDEX_TEMPLATE    = "analytics_template";
@@ -114,6 +118,9 @@ public class ElasticsearchConfiguration {
   @Value("${analytics.es.index.server.url:}")
   private String              urlClient;
 
+  @Value("${analytics.es.http.connections.max:}")
+  private String              maxConnections;
+
   @SneakyThrows
   @PostConstruct
   public void init() {
@@ -125,7 +132,7 @@ public class ElasticsearchConfiguration {
   @Bean("elasticsearchHttpClient")
   private HttpClient elasticsearchHttpClient() {
     // Check if Basic Authentication need to be used
-    HttpClientConnectionManager clientConnectionManager = new PoolingHttpClientConnectionManager();
+    HttpClientConnectionManager clientConnectionManager = newConnectionManager();
     HttpClientBuilder httpClientBuilder = HttpClientBuilder
                                                            .create()
                                                            .disableAutomaticRetries()
@@ -142,6 +149,38 @@ public class ElasticsearchConfiguration {
     } else {
       return httpClientBuilder.build();
     }
+  }
+
+  private PoolingHttpClientConnectionManager newConnectionManager() {
+    int connections = computeMaxConnections();
+    PoolingHttpClientConnectionManager connectionManager = new PoolingHttpClientConnectionManager();
+    connectionManager.setDefaultMaxPerRoute(connections);
+    connectionManager.setMaxTotal(connections);
+    return connectionManager;
+  }
+
+  /**
+   * @return the number of connections to the search engine, per server and in
+   *         total: the analytics property, else the platform's search client
+   *         one, else {@value #DEFAULT_MAX_CONNECTIONS}, also used when the
+   *         value set isn't a positive number
+   */
+  private int computeMaxConnections() {
+    String value = StringUtils.isBlank(this.maxConnections) ? System.getProperty(ES_CLIENT_MAX_CONNECTIONS)
+                                                             : this.maxConnections;
+    if (StringUtils.isBlank(value)) {
+      return DEFAULT_MAX_CONNECTIONS;
+    }
+    try {
+      int connections = Integer.parseInt(value.trim());
+      if (connections > 0) {
+        return connections;
+      }
+    } catch (NumberFormatException e) {
+      LOG.debug("The number of search engine connections '{}' isn't a number", value, e);
+    }
+    LOG.warn("The number of search engine connections '{}' isn't a positive number, {} is used", value, DEFAULT_MAX_CONNECTIONS);
+    return DEFAULT_MAX_CONNECTIONS;
   }
 
   @SneakyThrows
