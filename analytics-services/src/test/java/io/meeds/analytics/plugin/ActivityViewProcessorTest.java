@@ -35,6 +35,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.exoplatform.commons.ObjectAlreadyExistsException;
 import org.exoplatform.social.core.activity.model.ExoSocialActivity;
 import org.exoplatform.social.core.activity.model.ExoSocialActivityImpl;
 import org.exoplatform.social.core.manager.ActivityManager;
@@ -153,7 +155,7 @@ class ActivityViewProcessorTest {
   }
 
   @Test
-  void newViewerIsAppendedWithoutBroadcast() throws Exception {
+  void newViewerIsAppendedWithoutBroadcast() {
     MetadataItem item = storedViewers(article(), "[\"6\",\"5\"]");
 
     processor.addActivityViewer(ACTIVITY_ID, 7l);
@@ -167,7 +169,7 @@ class ActivityViewProcessorTest {
   }
 
   @Test
-  void idStoredAsNumberAndStringIsWrittenOnce() throws Exception {
+  void idStoredAsNumberAndStringIsWrittenOnce() {
     MetadataItem item = storedViewers(article(), "[5,\"5\",6]");
 
     processor.addActivityViewer(ACTIVITY_ID, 7l);
@@ -176,7 +178,7 @@ class ActivityViewProcessorTest {
   }
 
   @Test
-  void plainPostIsEvictedByItsObject() throws Exception {
+  void plainPostIsEvictedByItsObject() {
     post();
 
     processor.addActivityViewer(ACTIVITY_ID, 7l);
@@ -208,13 +210,7 @@ class ActivityViewProcessorTest {
   @Test
   void backfillIsStoredOnTheArticleBeforeTheMetadataLoading() throws Exception {
     ExoSocialActivity activity = post();
-    ChartDataList chartData = new ChartDataList("en");
-    chartData.getAggregationLabels()
-             .add(new ChartAggregationLabel(List.of(new ChartAggregationValue(null, "5", null),
-                                                    new ChartAggregationValue(null, String.valueOf(AUTHOR_ID), null)),
-                                            "5",
-                                            "en"));
-    when(analyticsService.computeChartData(any(AnalyticsFilter.class))).thenReturn(chartData);
+    analyticsViewers("5", String.valueOf(AUTHOR_ID));
     List<MetadataObject> stored = new ArrayList<>();
     when(metadataService.createMetadataItem(any(MetadataObject.class), any(MetadataKey.class), any(), anyBoolean()))
         .thenAnswer(invocation -> {
@@ -228,6 +224,42 @@ class ActivityViewProcessorTest {
     MetadataObject articleObject = new MetadataObject(ARTICLE_TYPE, ARTICLE_ID, null, 0);
     assertEquals("[\"5\"]", createdViewers(articleObject));
     assertEquals(List.of(articleObject), loaded);
+  }
+
+  @Test
+  void firstListFromAnalyticsEvictsOnce() throws Exception {
+    ExoSocialActivity activity = article();
+    analyticsViewers("5");
+
+    processor.processActivity(activity);
+
+    assertEvictedByArticle();
+    InOrder order = inOrder(metadataService, activityStorage);
+    order.verify(metadataService)
+         .createMetadataItem(eq(activity.getMetadataObject()), any(MetadataKey.class), any(), eq(false));
+    order.verify(activityStorage).clearActivityByMetadataObject(ARTICLE_TYPE, ARTICLE_ID);
+  }
+
+  @Test
+  void noViewerFromAnalyticsWritesAndEvictsNothing() throws Exception {
+    ExoSocialActivity activity = article();
+    analyticsViewers(String.valueOf(AUTHOR_ID));
+
+    processor.processActivity(activity);
+
+    assertNothingWritten();
+  }
+
+  @Test
+  void listStoredMeanwhileEvictsNothing() throws Exception {
+    ExoSocialActivity activity = article();
+    analyticsViewers("5");
+    when(metadataService.createMetadataItem(any(MetadataObject.class), any(MetadataKey.class), any(), anyBoolean()))
+        .thenThrow(ObjectAlreadyExistsException.class);
+
+    processor.processActivity(activity);
+
+    verifyNoInteractions(activityStorage);
   }
 
   @Test
@@ -258,6 +290,15 @@ class ActivityViewProcessorTest {
     });
     processors.put(METADATA_PRIORITY, metadataLoading);
     processors.values().forEach(Runnable::run);
+  }
+
+  private void analyticsViewers(String... viewerIds) {
+    ChartDataList chartData = new ChartDataList("en");
+    List<ChartAggregationValue> values = Arrays.stream(viewerIds)
+                                               .map(viewerId -> new ChartAggregationValue(null, viewerId, null))
+                                               .toList();
+    chartData.getAggregationLabels().add(new ChartAggregationLabel(values, viewerIds[0], "en"));
+    when(analyticsService.computeChartData(any(AnalyticsFilter.class))).thenReturn(chartData);
   }
 
   private ExoSocialActivity post() {

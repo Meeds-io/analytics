@@ -131,7 +131,11 @@ public class ActivityViewProcessor extends BaseActivityProcessorPlugin {
         properties.put(FIELD_VIEWER_IDS, jsonIds);
         try {
           metadataService.createMetadataItem(activity.getMetadataObject(), metadataKey, properties, false);
+          // Evicts the copies cached without this list. The activity being loaded
+          // isn't cached yet, and its metadata is loaded after this processor
+          clearCache(activity.getMetadataObject());
         } catch (ObjectAlreadyExistsException e) {
+          // Another writer stored the list: it evicts after its own write
           LOG.warn("Viewers metadata already exists for activity {}", activity.getId(), e);
         }
       }
