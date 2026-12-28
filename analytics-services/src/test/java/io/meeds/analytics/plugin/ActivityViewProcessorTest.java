@@ -50,7 +50,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import org.exoplatform.commons.ObjectAlreadyExistsException;
+import org.exoplatform.social.common.ObjectAlreadyExistsException;
 import org.exoplatform.social.core.activity.model.ExoSocialActivity;
 import org.exoplatform.social.core.activity.model.ExoSocialActivityImpl;
 import org.exoplatform.social.core.manager.ActivityManager;
@@ -251,11 +251,12 @@ class ActivityViewProcessorTest {
   }
 
   @Test
+  @SuppressWarnings("removal") // the exception type MetadataService still declares
   void listStoredMeanwhileEvictsNothing() throws Exception {
     ExoSocialActivity activity = article();
     analyticsViewers("5");
     when(metadataService.createMetadataItem(any(MetadataObject.class), any(MetadataKey.class), any(), anyBoolean()))
-        .thenThrow(ObjectAlreadyExistsException.class);
+        .thenThrow(new ObjectAlreadyExistsException(null));
 
     processor.processActivity(activity);
 
