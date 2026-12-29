@@ -36,10 +36,15 @@ export function init(cacheId) {
     // init Vue app when locale ressources are ready
  
     Vue.createApp({
+      data() {
+        return {
+          cacheId,
+        };
+      },
       mounted() {
         document.dispatchEvent(new CustomEvent('hideTopBarLoading'));
       },
-      template: `<analytics-breadcrumb v-cacheable="{cacheId: '${cacheId}'}" id="${appId}" />`,
+      template: `<analytics-breadcrumb v-cacheable="{cacheId}" id="${appId}" />`,
       vuetify,
       i18n
      
