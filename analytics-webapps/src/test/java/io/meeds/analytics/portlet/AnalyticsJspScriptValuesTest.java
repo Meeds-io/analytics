@@ -47,7 +47,6 @@ class AnalyticsJspScriptValuesTest {
   // printed as they are: the ids and addresses the platform writes
   private static final Set<String> SERVER_VALUES  = Set.of("portletStorageId",
                                                            "valueDomId",
-                                                           "cacheId",
                                                            "resourceURL");
 
   // printed as they are: the script string (or null) the page builds for the
