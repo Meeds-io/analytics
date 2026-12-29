@@ -13,6 +13,7 @@ An addon that provide tools to display platform usage statistics using charts.
 | analytics.es.index.server.url | NO        | Same as used for Meeds | Elasticsearch server URL used for indexing and searching analytics content |
 | analytics.es.index.server.username | NO        | Same as used for Meeds | Elasticsearch server username used for indexing and searching analytics content |
 | analytics.es.index.server.password | NO        | Same as used for Meeds | Elasticsearch server password used for indexing and searching analytics content |
+| analytics.es.http.connections.max | NO        | exo.es.search.http.connections.max, else 100 | Number of connections to Elasticsearch, per server and in total, used for indexing and searching analytics content |
 | analytics.es.index.writePeriod | YES | 7 | Number of days to keep an Analytics index available for Read/Write mode. Once the period is passed, another index is created with a different suffix. |
 | analytics.queue.MaxNodes | NO        | 2000             | Number of maximum entries in in-memory cached Analytics Queue that is processed each 10 seconds |
 | analytics.queue.TimeToLive | NO        | -1             | lifetime of entries in Analytics Queue. Default: infinite. |
